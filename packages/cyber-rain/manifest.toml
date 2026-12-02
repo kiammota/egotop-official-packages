@@ -1,0 +1,12 @@
+[package]
+name = "cyber-rain"
+version = "1.0.0"
+authors = ["Egotop"]
+description = "Atmospheric rainy night cyberpunk metropolis dashboard viewed from an apartment window, featuring a five-stage cinematic cat-and-window intro, continuous parallax skyline, traffic and wet-road reflections, drifting clouds, and dark translucent telemetry panels"
+license = "MIT"
+
+[egotop]
+min_version = "0.1.0"
+
+[dependencies]
+official = []
