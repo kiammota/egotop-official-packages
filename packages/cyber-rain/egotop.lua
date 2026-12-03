@@ -76,6 +76,7 @@ registry:register("system_info", egotop.container({
     title = "◈ System Information",
     padding = 1,
     transparent = true,
+    backdrop = { dim = 0.78, blur = 3, tint = "#070B14" },
     effects = "exclude",
     border = {
         enabled = true,
@@ -100,6 +101,7 @@ registry:register("network_storage", egotop.container({
     title = "◈ Storage & Network",
     padding = 1,
     transparent = true,
+    backdrop = { dim = 0.78, blur = 3, tint = "#070B14" },
     effects = "exclude",
     border = {
         enabled = true,
@@ -124,6 +126,7 @@ registry:register("live_telemetry", egotop.container({
     title = "◈ Live Telemetry",
     padding = 1,
     transparent = true,
+    backdrop = { dim = 0.78, blur = 3, tint = "#070B14" },
     effects = "exclude",
     border = {
         enabled = true,
@@ -148,6 +151,7 @@ registry:register("processes", egotop.container({
     title = "◈ Processes",
     padding = 1,
     transparent = true,
+    backdrop = { dim = 0.78, blur = 3, tint = "#070B14" },
     effects = "exclude",
     border = {
         enabled = true,

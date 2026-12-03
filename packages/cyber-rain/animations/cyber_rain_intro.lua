@@ -1,280 +1,155 @@
--- Cyber-Rain Cinematic Intro Sequence (5 Stages, continuous shared clock)
---   Scene 1 (0.0s .. 2.0s): Closed rainy apartment window looking at live city + skip hint
---   Scene 2 (2.0s .. 3.6s): Window sash slides open cleanly into the rainy night air
---   Scene 3 (3.6s .. 7.4s): Silhouette cat walks in, leaps onto sill, curls up & rests
---   Scene 4 (7.4s .. 10.6s): Eased camera zoom passing cleanly out through open window
---   Scene 5 (10.6s .. 13.0s): Sequential fade-in of dashboard containers over the living metropolis
-
-local scene = require("effects.cyber_rain_scene")
+-- Five-stage cinematic apartment-window, articulated cat & city-zoom intro (Render Core v2).
+local scene_mod = require("effects.cyber_rain_scene")
 
 local M = {}
+local state = nil
+local intro_elapsed = 0.0
 
-local abs = math.abs
-local sin = math.sin
-local pi = math.pi
-local floor = math.floor
-local max = math.max
-local min = math.min
-
-local function clamp(v, lo, hi)
-    if v < lo then return lo end
-    if v > hi then return hi end
-    return v
+local function clamp(x, a, b)
+    if x < a then return a end
+    if x > b then return b end
+    return x
 end
 
-local function lerp(a, b, t)
-    return a + (b - a) * clamp(t, 0.0, 1.0)
+local function smoothstep(e0, e1, x)
+    local t = clamp((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
 end
 
-local function smoothstep(edge0, edge1, x)
-    local d = edge1 - edge0
-    if abs(d) < 1e-6 then return (x >= edge1) and 1.0 or 0.0 end
-    local u = clamp((x - edge0) / d, 0.0, 1.0)
-    return u * u * (3.0 - 2.0 * u)
-end
-
-local function smootherstep(edge0, edge1, x)
-    local d = edge1 - edge0
-    if abs(d) < 1e-6 then return (x >= edge1) and 1.0 or 0.0 end
-    local u = clamp((x - edge0) / d, 0.0, 1.0)
-    return u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
-end
-
-local function blend_col(canvas, c_from, c_to, t)
-    if canvas.blend then
-        return canvas:blend(c_from, c_to, clamp(t, 0.0, 1.0))
+local function draw_window_and_cat(surf, t, win_alpha, zoom)
+    if win_alpha <= 0.02 then
+        return
     end
-    return c_to
-end
+    local sil_col = string.format("#%02X%02X%02X", 8, 12, 22)
+    local sill_col = "#0E1626"
+    local trim_col = "#1A2942"
 
--- Sequential container fade-in mirroring egotop.lua's mosaic layout
-local function draw_dashboard_emergence(canvas, w, h, elapsed, t_start, dur)
-    if w < 24 or h < 10 then return end
+    -- Subtle zoom pushes window frame outward from center
+    local spread = (zoom - 1.0) * 0.45
+    local x_left = 0.14 - spread
+    local x_right = 0.86 + spread
+    local y_top = 0.08 - spread * 0.5
+    local y_sill = 0.82 + spread * 0.4
 
-    local span = max(0.5, dur - t_start)
-    local p = clamp((elapsed - t_start) / span, 0.0, 1.0)
-    if p <= 0.01 then return end
-
-    -- Header bar fades in first (p: 0.00 .. 0.30)
-    local hdr_a = smoothstep(0.00, 0.30, p)
-    if hdr_a > 0.05 then
-        local tag = "◈ cyber-rain  │  TELEMETRY LINK ONLINE"
-        if #tag > w - 2 then
-            tag = "◈ cyber-rain"
-        end
-        local tx = max(0, floor((w - #tag) * 0.5))
-        local hdr_col = blend_col(canvas, "#0B1626", "#56D8F2", hdr_a)
-        canvas:text(tx, 0, tag, hdr_col, "#04070E", 0.5 + 0.5 * hdr_a)
+    -- Apartment interior dark framing around the window
+    if x_left > 0.0 then
+        surf:rect(0.0, 0.0, x_left, 1.0, { color = sil_col, opacity = win_alpha })
+    end
+    if x_right < 1.0 then
+        surf:rect(x_right, 0.0, 1.0 - x_right, 1.0, { color = sil_col, opacity = win_alpha })
+    end
+    if y_top > 0.0 then
+        surf:rect(0.0, 0.0, 1.0, y_top, { color = sil_col, opacity = win_alpha })
+    end
+    if y_sill < 1.0 then
+        surf:rect(0.0, y_sill, 1.0, 1.0 - y_sill, { color = sil_col, opacity = win_alpha })
     end
 
-    -- Compute mosaic body geometry matching egotop.lua (top header=1, padding=1, gap=1)
-    local body_x = 1
-    local body_y = 2
-    local body_w = w - 2
-    local body_h = h - 3
-    if body_w < 16 or body_h < 8 then return end
+    -- Windowsill & mullions
+    surf:rect(x_left - 0.02, y_sill - 0.02, (x_right - x_left) + 0.04, 0.04, { color = sill_col, opacity = win_alpha })
+    surf:line(0.50, y_top, 0.50, y_sill, { color = trim_col, width = 0.008, opacity = win_alpha * 0.85 })
+    surf:line(x_left, 0.45, x_right, 0.45, { color = trim_col, width = 0.006, opacity = win_alpha * 0.75 })
 
-    local left_w = floor((body_w - 1) * 0.42)
-    local right_w = body_w - 1 - left_w
-    local right_x = body_x + left_w + 1
+    -- Articulated silhouette cat sitting on the right side of the windowsill
+    local cx = 0.72 + spread * 0.35
+    local cy = y_sill - 0.02
+    local cat_col = "#05070D"
 
-    local l_top_h = floor((body_h - 1) * 0.52)
-    local l_bot_h = body_h - 1 - l_top_h
-    local l_bot_y = body_y + l_top_h + 1
+    -- Body & haunches
+    surf:circle(cx + 0.01, cy - 0.045, 0.048, { color = cat_col, opacity = win_alpha })
+    surf:circle(cx - 0.015, cy - 0.085, 0.036, { color = cat_col, opacity = win_alpha })
 
-    local r_top_h = floor((body_h - 1) * 0.54)
-    local r_bot_h = body_h - 1 - r_top_h
-    local r_bot_y = body_y + r_top_h + 1
+    -- Head + subtle look toward lightning
+    local head_tilt = math.sin(t * 0.9) * 0.004
+    local hx = cx - 0.024 + head_tilt
+    local hy = cy - 0.135
+    surf:circle(hx, hy, 0.026, { color = cat_col, opacity = win_alpha })
 
-    local panels = {
-        {
-            x = body_x, y = body_y, w = left_w, h = l_top_h,
-            title = " ◈ System Information ",
-            border = "#2A4A6B", title_col = "#56D8F2",
-            t0 = 0.08, t1 = 0.46,
-            hint = "host · kernel · uptime",
-        },
-        {
-            x = right_x, y = body_y, w = right_w, h = r_top_h,
-            title = " ◈ Live Telemetry ",
-            border = "#3B6E8C", title_col = "#62E4FF",
-            t0 = 0.24, t1 = 0.62,
-            hint = "cpu · memory · gpu",
-        },
-        {
-            x = body_x, y = l_bot_y, w = left_w, h = l_bot_h,
-            title = " ◈ Storage & Network ",
-            border = "#2A4A6B", title_col = "#56D8F2",
-            t0 = 0.40, t1 = 0.78,
-            hint = "mounts · disk i/o · rx/tx",
-        },
-        {
-            x = right_x, y = r_bot_y, w = right_w, h = r_bot_h,
-            title = " ◈ Processes ",
-            border = "#4A3A6B", title_col = "#C86DD7",
-            t0 = 0.56, t1 = 0.94,
-            hint = "live process table · [/] filter",
-        },
-    }
+    -- Pointed ears (left ear twitches slightly around t = 6s)
+    local twitch = math.sin(t * 9.0) * 0.006 * smoothstep(5.4, 5.8, t) * (1.0 - smoothstep(6.2, 6.8, t))
+    surf:polygon({
+        { hx - 0.022, hy - 0.010 },
+        { hx - 0.028, hy - 0.046 + twitch },
+        { hx - 0.005, hy - 0.022 },
+    }, { color = cat_col, opacity = win_alpha })
+    surf:polygon({
+        { hx + 0.004, hy - 0.022 },
+        { hx + 0.024, hy - 0.046 },
+        { hx + 0.022, hy - 0.010 },
+    }, { color = cat_col, opacity = win_alpha })
 
-    for i = 1, #panels do
-        local pn = panels[i]
-        local a = smoothstep(pn.t0, pn.t1, p)
-        if a > 0.04 and pn.w >= 6 and pn.h >= 3 then
-            local b_col = blend_col(canvas, "#08101C", pn.border, a)
-            local t_col = blend_col(canvas, "#0C1828", pn.title_col, a)
-            canvas:box({
-                x = pn.x,
-                y = pn.y,
-                w = pn.w,
-                h = pn.h,
-                style = "rounded",
-                color = b_col,
-                title = pn.title,
-                title_color = t_col,
-                z = 0.97,
-            })
-            -- Subtle initialization bar inside each container as it fades in
-            if pn.h >= 5 and pn.w >= 14 and a > 0.25 then
-                local bar_w = min(pn.w - 4, 24)
-                local bx = pn.x + 2
-                local by = pn.y + 2
-                canvas:bar({
-                    x = bx,
-                    y = by,
-                    w = bar_w,
-                    ratio = a,
-                    filled_char = "━",
-                    empty_char = "─",
-                    gradient = { "#1B3B54", pn.title_col },
-                    empty_color = "#101B2B",
-                    z = 0.98,
-                })
-                if pn.h >= 6 then
-                    local h_col = blend_col(canvas, "#0A1320", "#6E7F9C", a)
-                    local max_len = max(1, pn.w - 4)
-                    canvas:text(bx, by + 1, string.sub(pn.hint, 1, max_len), h_col, nil, 0.5 + 0.5 * a)
-                end
-            end
-        end
+    -- Glowing amber-cyan slit eyes with periodic blink
+    local blink = 1.0 - smoothstep(0.92, 0.98, math.abs(math.sin(t * 0.75)))
+    if blink > 0.2 then
+        surf:circle(hx - 0.010, hy - 0.002, 0.0045, { color = "#FFD166", opacity = win_alpha * blink })
+        surf:circle(hx + 0.008, hy - 0.002, 0.0045, { color = "#FFD166", opacity = win_alpha * blink })
     end
+
+    -- Whiskers
+    surf:line(hx - 0.018, hy + 0.004, hx - 0.046, hy - 0.002, { color = "#3A5070", width = 0.002, opacity = win_alpha * 0.65 })
+    surf:line(hx - 0.018, hy + 0.008, hx - 0.045, hy + 0.012, { color = "#3A5070", width = 0.002, opacity = win_alpha * 0.65 })
+
+    -- Animated swaying tapered Bezier tail
+    local sway = math.sin(t * 1.8) * 0.035
+    surf:bezier(
+        { cx + 0.045, cy - 0.015 },
+        { cx + 0.085, cy - 0.010 + sway * 0.4 },
+        { cx + 0.095 + sway, cy - 0.075 },
+        { cx + 0.075 + sway * 1.3, cy - 0.115 },
+        cat_col,
+        { r0 = 0.012, r1 = 0.005, steps = 16, opacity = win_alpha }
+    )
 end
 
 function M.init(ctx)
-    local _ = ctx
+    local w = math.max(120, (ctx and ctx.width or 100) * 2)
+    local h = math.max(60, (ctx and ctx.height or 36) * 3)
+    state = scene_mod.new(w, h)
+    intro_elapsed = 0.0
 end
 
 function M.update(dt, elapsed, ctx)
-    local _ = dt
-    local dur = (ctx and ctx.duration) or 13.0
-    if ctx and ctx.reveal then
-        local rev = smoothstep(dur * 0.84, dur, elapsed)
-        ctx.reveal(rev)
+    if not state then
+        M.init(ctx)
     end
-    if ctx and ctx.finish and elapsed >= dur then
-        ctx.finish()
-    end
+    intro_elapsed = elapsed or (intro_elapsed + (dt or 0.016))
+    scene_mod.update(state, dt, intro_elapsed)
 end
 
 function M.render(canvas, ctx)
-    local w = canvas.width
-    local h = canvas.height
-    if w < 16 or h < 8 then return end
-
-    local t = (ctx and ctx.time) or 0.0
-    local dur = (ctx and ctx.duration) or 13.0
-    local p_total = (ctx and ctx.progress) or clamp(t / dur, 0.0, 1.0)
-    local elapsed = p_total * dur
-
-    -- Scene timing keyframes (seconds)
-    local T_OPEN_START = 2.0
-    local T_OPEN_END   = 3.6
-    local T_CAT_START  = 3.6
-    local T_ZOOM_START = 7.4
-    local T_ZOOM_END   = 10.6
-
-    -- Camera & window state across scenes
-    local zoom_p = smootherstep(T_ZOOM_START, T_ZOOM_END, elapsed)
-    local interior_alpha = 1.0 - smoothstep(0.12, 0.90, zoom_p)
-    local zoom = lerp(0.68, 1.00, zoom_p)
-    local cam_x = 0.50 + 0.002 * sin(t * 0.65) * (1.0 - zoom_p)
-    local cam_y = lerp(0.54, 0.52, zoom_p)
-
-    local window_open = smoothstep(T_OPEN_START, T_OPEN_END, elapsed)
-
-    -- Skip hint fade during Scene 1
-    local hint_in  = smoothstep(0.05, 0.45, elapsed)
-    local hint_out = 1.0 - smoothstep(1.75, 2.25, elapsed)
-    local hint_alpha = hint_in * hint_out
-
-    -- Synchronized window sill geometry for cat placement
-    local wrect = scene.window_rect(w, h, interior_alpha)
-    local sill_v = (wrect.sill_y - 1) / max(1, h)
-    local floor_v = min(0.95, sill_v + 0.14)
-
-    -- Cat state (Scenes 3 & 4)
-    local cat = nil
-    if elapsed >= T_CAT_START and interior_alpha > 0.06 then
-        local ct = elapsed - T_CAT_START
-        local cat_x, cat_y, pose
-
-        if ct < 1.15 then
-            -- Walk along dark room floor toward left window sill edge
-            local k = smoothstep(0.0, 1.15, ct)
-            cat_x = lerp(0.09, 0.24, k)
-            cat_y = floor_v
-            pose = "walk"
-        elseif ct < 1.50 then
-            -- Gather weight before leap
-            cat_x = 0.24
-            cat_y = floor_v
-            pose = "crouch"
-        elseif ct < 2.05 then
-            -- Parabolic jump up onto the windowsill
-            local k = clamp((ct - 1.50) / 0.55, 0.0, 1.0)
-            cat_x = lerp(0.24, 0.36, k)
-            cat_y = lerp(floor_v, sill_v, k) - 0.14 * sin(pi * k)
-            pose = "leap"
-        elseif ct < 2.65 then
-            -- Step & tuck neatly onto sill
-            local k = smoothstep(2.05, 2.65, ct)
-            cat_x = lerp(0.36, 0.38, k)
-            cat_y = sill_v
-            pose = "settle"
-        else
-            -- Settled curled idle on windowsill, riding parallax out past left-bottom during Scene 4
-            cat_x = lerp(0.38, 0.20, zoom_p)
-            cat_y = sill_v
-            pose = "curl"
+    if not state then
+        M.init(ctx)
+    end
+    local cw, ch = canvas:size()
+    local sw, sh = cw * 2, ch * 3
+    if sw > 0 and sh > 0 then
+        local cur_w, cur_h = state.surf:size()
+        if cur_w ~= sw or cur_h ~= sh then
+            state.surf:resize(sw, sh)
         end
-
-        local blink = (ct > 3.0 and ct < 3.18) or (ct > 5.1 and ct < 5.26)
-        cat = {
-            visible = true,
-            x_u = cat_x,
-            y_v = cat_y,
-            pose = pose,
-            blink = blink,
-        }
     end
 
-    -- Render unified living city + rain + apartment window + cat
-    scene.render(canvas, ctx, {
-        t = t,
-        density = lerp(0.84, 0.94, window_open),
-        zoom = zoom,
-        cam_x = cam_x,
-        cam_y = cam_y,
-        interior_alpha = interior_alpha,
-        window_open = window_open,
-        hint_alpha = hint_alpha,
-        cat = cat,
-    })
+    local t = intro_elapsed
+    local fade_in = smoothstep(0.0, 2.2, t)
+    local win_alpha = smoothstep(1.2, 3.0, t) * (1.0 - smoothstep(8.8, 11.4, t))
+    local zoom = 1.0 + smoothstep(8.2, 12.2, t) * 1.25
 
-    -- Scene 5 (10.6s .. 13.0s): sequential fade-in of dashboard container frames over the living city
-    if elapsed >= T_ZOOM_END and elapsed < dur then
-        draw_dashboard_emergence(canvas, w, h, elapsed, T_ZOOM_END, dur)
+    scene_mod.render_to_surface(state, t, zoom, fade_in)
+    draw_window_and_cat(state.surf, t, win_alpha, zoom)
+
+    state.surf:bloom({ threshold = 0.72, knee = 0.25, intensity = 0.85, radius = 5.0 })
+    state.surf:tone_map({ mode = "aces", exposure = 1.05 })
+    state.surf:vignette({ strength = 0.38, radius = 0.78, softness = 0.42 })
+
+    local cells = egotop.cells(cw, ch)
+    if t > 2.0 and t < 11.5 and cw >= 36 and ch >= 10 then
+        local title_a = smoothstep(2.0, 3.2, t) * (1.0 - smoothstep(10.0, 11.5, t))
+        if title_a > 0.1 then
+            cells:put({ x = 3, y = 2, text = "CYBER-RAIN", fg = "#56D8F2", bg = "#04070E" })
+            cells:put({ x = 3, y = ch - 2, text = "Esc / Enter / Space to skip", fg = "#7B8CA8", bg = "#04070E" })
+        end
     end
+    state.surf:present(canvas, { encoder = state.enc, cells = cells })
 end
 
 return M
